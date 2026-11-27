@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Songsterr Karaoke Lyrics
 // @namespace    bowen.songsterr.lyrics
-// @version      1.1
-// @description  Karaoke-style synced lyrics for Songsterr: written under the matching bars of the tab, plus a strip at the top, timed to the original (YouTube) audio. Lyrics come from LRCLIB (lrclib.net).
+// @version      1.2
+// @description  Shows karaoke-style synced lyrics in a strip at the top of Songsterr tabs, timed to the original (YouTube) audio. Lyrics come from LRCLIB (lrclib.net).
 // @match        https://www.songsterr.com/*
 // @homepageURL  https://github.com/bdwelle/songsterr-userscripts
 // @updateURL    https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-karaoke-lyrics.user.js
@@ -21,15 +21,8 @@
  * switch to ORIG. for the lyrics to follow along (the synth audio has no clock
  * this script can read). Slowed-down playback is handled.
  *
- * The lyrics are also written under the tab itself, each word placed at the
- * point in the bar where it's sung, using Songsterr's own bar timings for the
- * YouTube video. The line being sung turns green. This assumes the tab is
- * played straight through in written order (no repeat signs); word positions
- * within a line are estimated, because the lyrics only time whole lines.
- *
- *   − / +   nudge the lyrics earlier / later (remembered per song; moves both)
+ *   − / +   nudge the lyrics earlier / later (remembered per song)
  *   ×       hide the strip; Alt+L (Option+L) shows/hides it
- *   Alt+K   (Option+K) shows/hides the lyrics under the tab
  *
  * Works alongside the "Songsterr Tab-Only Zoom" script: the strip stays the
  * same size when you use browser zoom.
@@ -187,7 +180,7 @@
     localStorage.setItem('tzLyricsHidden', hidden ? '1' : '0');
   }
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyL') { toggleHidden(); e.preventDefault(); e.stopPropagation(); }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyL') { toggleHidden(); e.preventDefault(); }
   }, true);
 
   function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
@@ -233,194 +226,8 @@
     elCur.style.backgroundImage = `linear-gradient(90deg, #4ade80 ${pct}, #ffffff ${pct})`;
   }
 
-  // ---- Inline lyrics under the tab --------------------------------------
-  // Songsterr stores, for each YouTube video, the time at which every bar
-  // starts (it uses this to sync the original audio). Combining that with the
-  // lyrics' timestamps tells us which bar, and how far into it, each lyric
-  // line starts, so we can write it under that bar.
-  // Assumes bars are played in written order (no repeat signs).
-  // Alt+K (Option+K) shows/hides the inline lyrics.
-  const vp = { key: null, list: [], status: '' };
-  let inlineHidden = localStorage.getItem('tzInlineHidden') === '1';
-
-  window.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
-      inlineHidden = !inlineHidden;
-      localStorage.setItem('tzInlineHidden', inlineHidden ? '1' : '0');
-      e.preventDefault(); e.stopPropagation();   // keep Songsterr's own K (transpose) out of it
-    }
-  }, true);
-
-  // Find Songsterr's bar-timing data for this song revision.
-  function videoPointsUrl() {
-    const hit = performance.getEntriesByType('resource').map((e) => e.name)
-      .filter((u) => /\/api\/video-points\/\d+\/\d+\/list/.test(u)).pop();
-    return hit ? hit.split('?')[0] : null;
-  }
-  async function loadVideoPoints(url) {
-    vp.key = url; vp.list = [];
-    try {
-      const j = await (await fetch(url)).json();
-      if (vp.key === url) vp.list = (Array.isArray(j) ? j : [j]).filter((v) => Array.isArray(v.points) && v.points.length > 1);
-    } catch (_) { /* inline lyrics just won't show */ }
-  }
-  function currentVideoId() {
-    for (const f of document.querySelectorAll('iframe')) {
-      const m = (f.src || '').match(/youtube(?:-nocookie)?\.com\/embed\/([\w-]{6,})/);
-      if (m) return m[1];
-    }
-    return null;
-  }
-  function barTimes() {
-    if (!vp.list.length) return null;
-    const id = currentVideoId();
-    // The video actually loaded if there is one; otherwise Songsterr's main
-    // video (the entry with no "backing"/"alternative" feature label).
-    const v = (id && vp.list.find((x) => x.videoId === id)) ||
-      vp.list.find((x) => !x.feature) || vp.list[0];
-    return v.points.map(Number);
-  }
-
-  // Lyric line -> { bar (1-based), frac (0..1 within the bar) }.
-  function locate(points, t) {
-    if (t < points[0]) return null;
-    for (let i = 0; i < points.length; i++) {
-      const start = points[i];
-      const end = i + 1 < points.length ? points[i + 1] : start + (points[i] - points[i - 1] || 2);
-      if (t < end) return { bar: i + 1, frac: (t - start) / (end - start) };
-    }
-    return null;
-  }
-
-  const inlineCss = document.createElement('style');
-  inlineCss.textContent = `
-    .tz-inl-wrap { padding-bottom: var(--tz-inl-pad, 1.6em) !important; }
-    .tz-inl { position: absolute; left: 0; right: 0; bottom: 0; height: var(--tz-inl-pad, 1.6em);
-      pointer-events: none; }
-    .tz-inl span { position: absolute; bottom: .25em; white-space: nowrap; overflow: hidden;
-      text-overflow: ellipsis; font: 600 1em/1.2 system-ui, sans-serif; color: #8a8a8a;
-      transition: color .15s; }
-    .tz-inl span.tz-on { color: #16a34a; }
-    html.tz-inl-hidden .tz-inl { display: none; }
-    html.tz-inl-hidden .tz-inl-wrap { padding-bottom: 0 !important; }`;
-  (document.head || document.documentElement).appendChild(inlineCss);
-
-  let inlineLabels = [];   // { el, t } for highlighting
-  let lastInlineBuild = 0;
-
-  function buildInline() {
-    const tab = document.getElementById('tablature');
-    const points = barTimes();
-    const L = lyr.lines;
-    document.documentElement.classList.toggle('tz-inl-hidden', inlineHidden);
-    if (!tab || !points || !L.length || inlineHidden) return;
-    const off = getOffset();
-    const sig0 = lyr.key + '|' + off + '|' + points.length + '|' + points[0];
-
-    // Place every word: the lyrics only time whole lines, so spread each
-    // line's words across the time it's sung (estimated from its length,
-    // capped by when the next line starts). Then work out which bar, and how
-    // far into it, each word falls.
-    const placed = [];
-    for (let i = 0; i < L.length; i++) {
-      const text = L[i].text;
-      if (!text) continue;
-      const gap = i + 1 < L.length ? L[i + 1].t - L[i].t : 4;
-      const dur = Math.max(0.5, Math.min(gap - 0.1, Math.max(1.5, text.length * 0.13)));
-      const words = text.split(/\s+/);
-      let chars = 0;
-      for (const w of words) {
-        const tw = L[i].t + (chars / text.length) * dur;
-        chars += w.length + 1;
-        const loc = locate(points, tw + off);
-        if (loc) placed.push({ ...loc, t: L[i].t, line: i, word: w });
-      }
-    }
-
-    const labels = [];
-    for (const svg of tab.querySelectorAll('svg[class*="multiTrackLineGroup"]')) {
-      const wrap = svg.parentElement;
-      const r = svg.getBoundingClientRect();
-      if (!r.width || !r.height) continue;
-      // Bar starts on this line, from Songsterr's bar-number labels.
-      const bars = [...svg.querySelectorAll('text[class*="number"]')]
-        .map((n) => ({ n: +n.textContent, x: n.getBoundingClientRect().left - r.left }))
-        .filter((b) => b.n > 0).sort((a, b) => a.x - b.x);
-      if (!bars.length) continue;
-      const sig = sig0 + '|' + bars.map((b) => b.n).join(',') + '|' + Math.round(r.width);
-      let layer = wrap.querySelector(':scope > .tz-inl');
-      if (layer && layer.dataset.sig === sig) {
-        for (const s of layer.children) labels.push({ el: s, t: +s.dataset.t });
-        continue;
-      }
-      wrap.classList.add('tz-inl-wrap');
-      if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
-      if (!layer) { layer = document.createElement('div'); layer.className = 'tz-inl'; wrap.appendChild(layer); }
-      layer.dataset.sig = sig;
-      layer.textContent = '';
-      // Text size follows the tab's own scale.
-      const vb = svg.viewBox && svg.viewBox.baseVal;
-      const scale = vb && vb.width ? r.width / vb.width : 1;
-      layer.style.fontSize = (12 * scale).toFixed(1) + 'px';
-      wrap.style.setProperty('--tz-inl-pad', (1.7 * 12 * scale).toFixed(1) + 'px');
-
-      const lineEnd = r.width - 4 * scale;
-      const xs = [];
-      for (const p of placed) {
-        const k = bars.findIndex((b) => b.n === p.bar);
-        if (k < 0) continue;
-        const x0 = bars[k].x, x1 = k + 1 < bars.length ? bars[k + 1].x : lineEnd;
-        xs.push({ x: x0 + p.frac * (x1 - x0), p });
-      }
-      // Words from the same lyric line that land on this tab line become one
-      // label, starting where its first word falls.
-      const chunks = [];
-      for (const o of xs) {
-        const last = chunks[chunks.length - 1];
-        if (last && last.line === o.p.line) last.words.push(o.p.word);
-        else chunks.push({ x: o.x, line: o.p.line, t: o.p.t, words: [o.p.word] });
-      }
-      chunks.sort((a, b) => a.x - b.x);
-      chunks.forEach((c, j) => {
-        const s = document.createElement('span');
-        s.textContent = c.words.join(' ');
-        s.dataset.t = c.t;
-        s.style.left = c.x.toFixed(1) + 'px';
-        // Don't run into the next lyric on the same line.
-        const next = j + 1 < chunks.length ? chunks[j + 1].x : r.width;
-        s.style.maxWidth = Math.max(20, next - c.x - 6 * scale).toFixed(1) + 'px';
-        s.title = L[c.line].text;
-        layer.appendChild(s);
-        labels.push({ el: s, t: c.t });
-      });
-    }
-    inlineLabels = labels;
-  }
-
-  function highlightInline() {
-    if (!inlineLabels.length) return;
-    const t = ytNow() - getOffset();
-    const L = lyr.lines;
-    let cur = -1;
-    for (let k = 0; k < L.length && L[k].t <= t; k++) cur = L[k].t;
-    const playing = yt.state === 1 || yt.t > 0;
-    for (const { el, t: lt } of inlineLabels) {
-      const on = playing && lt === cur;
-      if (el.classList.contains('tz-on') !== on) el.classList.toggle('tz-on', on);
-    }
-  }
-
-  function renderInline() {
-    const url = videoPointsUrl();
-    if (url && url !== vp.key) loadVideoPoints(url);
-    const now = performance.now();
-    if (now - lastInlineBuild > 250) { lastInlineBuild = now; buildInline(); }
-    highlightInline();
-  }
-
   function loop() {
     try { renderLyrics(); } catch (_) {}
-    try { renderInline(); } catch (_) {}
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);

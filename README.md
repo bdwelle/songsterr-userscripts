@@ -5,7 +5,7 @@ Two independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [S
 | Script | Version | What it does |
 |---|---|---|
 | [`songsterr-tab-zoom.user.js`](songsterr-tab-zoom.user.js) | 4.0 | Zoom the tab, not the player |
-| [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.1 | Karaoke-style synced lyrics |
+| [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.2 | Karaoke-style synced lyrics |
 
 ## Songsterr Tab-Only Zoom
 
@@ -17,17 +17,11 @@ Use normal browser zoom (Cmd/Ctrl + and −) to make the tab bigger. The script 
 
 ## Songsterr Karaoke Lyrics
 
-Many Songsterr tabs have no lyrics. This script fetches timestamped lyrics from [LRCLIB](https://lrclib.net) and shows them two ways:
-
-- **Under the tab:** each lyric is written below the bars where it's sung, using Songsterr's own bar timings for the YouTube video. The line being sung turns green. Word positions within a line are estimated (the lyrics only time whole lines), and this assumes the tab is played straight through, without repeat signs.
-- **In a strip at the top:** the previous, current and next line, with the current line filling in as it's sung.
-
-Controls:
+Many Songsterr tabs have no lyrics. This script fetches timestamped lyrics from [LRCLIB](https://lrclib.net) and shows the previous, current and next line in a strip at the top of the page, with the current line filling in as it's sung.
 
 - Timing follows the original (YouTube) audio, so switch Songsterr to **ORIG.** Slowed-down playback is handled.
-- **− / +** on the strip nudge the lyrics earlier or later by 0.25 s (remembered per song; moves both views).
+- **− / +** nudge the lyrics earlier or later by 0.25 s (remembered per song).
 - **×** or **Alt/Option+L** hides the strip; Alt/Option+L brings it back.
-- **Alt/Option+K** hides or shows the lyrics under the tab.
 
 ## Install
 
@@ -41,6 +35,6 @@ Scripts installed this way update automatically when a new version is pushed her
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.1`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.2`.
 
 Both scripts depend on details of Songsterr's page that can change with Songsterr updates.
