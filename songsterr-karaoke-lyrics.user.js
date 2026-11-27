@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Songsterr Karaoke Lyrics
 // @namespace    bowen.songsterr.lyrics
-// @version      1.4
+// @version      1.5
 // @description  Karaoke-style lyrics for Songsterr: a synced strip at the top, and lyrics under the tab that turn green as they're sung (Songsterr's own lyrics where it has them; otherwise LRCLIB lyrics placed on the vocal track's notes). Timed to the original (YouTube) audio.
 // @match        https://www.songsterr.com/*
 // @homepageURL  https://github.com/bdwelle/songsterr-userscripts
@@ -30,10 +30,14 @@
  *   - Otherwise, if the tab has a vocal melody track (e.g. The Guns of
  *     Brixton), the LRCLIB lyrics are written under the tab on the vocal notes
  *     and turn green as they're sung. Word placement there is approximate.
+ *   - If there's no vocal track at all (e.g. Moving in Stereo), an optional,
+ *     rougher mode writes each LRCLIB line once under the beat where its
+ *     timestamp says it starts. Off by default.
  *   See "Lyrics under the tab" below for how.
  *
  * The ♪ button (top right) switches the strip and the under-tab lyrics on and
- * off. Alt+L (Option+L) and Alt+K (Option+K) do the same.
+ * off. Alt+L (Option+L) and Alt+K (Option+K) do the same; on a tab with no
+ * vocal track, Alt+K switches the line-by-line option.
  *
  * Works alongside the "Songsterr Tab-Only Zoom" script: the strip stays the
  * same size when you use browser zoom.
@@ -263,9 +267,18 @@
     localStorage.setItem('tzVocalLyricsHidden', v ? '1' : '0');
   }
 
+  // Case C (no vocal track): each LRCLIB line written once under the beat where
+  // it starts. Off by default; it's only a rough guide.
+  let linesOn = localStorage.getItem('tzLyricLinesOn') === '1';
+  function setLinesOn(v) {
+    linesOn = v;
+    localStorage.setItem('tzLyricLinesOn', v ? '1' : '0');
+  }
+  const lineMode = () => !!inl.tracks && !inl.vocals.length;
+
   window.addEventListener('keydown', (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
-      setInlineHidden(!inlineHidden);
+      if (lineMode()) setLinesOn(!linesOn); else setInlineHidden(!inlineHidden);
       e.preventDefault(); e.stopPropagation();   // keep Songsterr's own K (transpose) out of it
     }
   }, true);
@@ -401,7 +414,7 @@
     .tz-inl-wrap { padding-bottom: var(--tz-inl-pad, 1.6em) !important; }
     .tz-inl { position: absolute; left: 0; right: 0; bottom: 0; height: var(--tz-inl-pad, 1.6em);
       pointer-events: none; }
-    .tz-inl span { position: absolute; bottom: .25em; white-space: nowrap;
+    .tz-inl span { position: absolute; bottom: .25em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       font: 600 1em/1.2 system-ui, sans-serif; color: #8a8a8a; transition: color .1s; }
     .tz-inl span.tz-on { color: #16a34a; }
     text.tz-sung { fill: #16a34a !important; font-weight: 700; }
@@ -573,17 +586,34 @@
   }
 
   // Case B: write the LRCLIB words under the tab.
-  function buildInline(tab, P) {
+  // Case C: each LRCLIB line -> the bar (and spot in it) where it starts.
+  function placeLines(P, off) {
+    const out = [];
+    lyr.lines.forEach((l, i) => {
+      if (!l.text) return;
+      const t = l.t + off;
+      for (let b = 0; b < P.length; b++) {
+        const span = barSpan(P, b);
+        if (t >= P[b] && t < P[b] + span) {
+          out.push({ word: l.text, line: i, bar: barNum(b), frac: (t - P[b]) / span, time: t });
+          break;
+        }
+      }
+    });
+    return out;
+  }
+
+  // Cases B and C: write words (or whole lines) under the tab.
+  function buildInline(tab, P, words, sigBase) {
     inlineWords = [];
-    const words = placeWords(P, getOffset());
-    if (!words.length) return;
+    if (!words.length) { clearInline(tab); return; }
     const byBar = new Map();
     for (const w of words) { if (!byBar.has(w.bar)) byBar.set(w.bar, []); byBar.get(w.bar).push(w); }
 
     for (const ln of tabLines(tab)) {
       const { svg, r, bars, scale, vbx, vbw } = ln;
       const wrap = svg.parentElement;
-      const sig = placedCache.sig + '|' + bars.map((b) => b.n).join(',') + '|' + Math.round(r.width) + '|' + ln.partId;
+      const sig = sigBase + '|' + bars.map((b) => b.n).join(',') + '|' + Math.round(r.width) + '|' + ln.partId;
       let layer = wrap.querySelector(':scope > .tz-inl');
       if (layer && layer.dataset.sig === sig) {
         for (const s of layer.children) inlineWords.push({ el: s, time: +s.dataset.time, line: +s.dataset.line });
@@ -612,6 +642,8 @@
           // Keep words readable: if one would overlap the previous, nudge it right.
           const px = Math.max((xv - vbx) * scale, prevEnd + 3 * scale);
           s.style.left = px.toFixed(1) + 'px';
+          // Don't run past the end of the tab line (the full text is in the tooltip).
+          s.style.maxWidth = Math.max(20, r.width - px - 2 * scale).toFixed(1) + 'px';
           prevEnd = px + s.offsetWidth;
           inlineWords.push({ el: s, time: w.time, line: w.line });
         }
@@ -669,16 +701,21 @@
     if (now - lastInlineBuild > 250) {
       lastInlineBuild = now;
       const tab = document.getElementById('tablature');
-      document.documentElement.classList.toggle('tz-inl-hidden', inlineHidden);
+      const off = !lineMode() ? inlineHidden : !linesOn;
+      document.documentElement.classList.toggle('tz-inl-hidden', off);
       const P = inl.tracks ? barTimes() : null;
-      if (!tab || inlineHidden || !P || !inl.vocals.length) {
+      if (!tab || off || !P) {
         if (tab) { clearSung(); clearInline(tab); }
       } else if (inl.songsterrLyrics) {
         clearInline(tab);
         buildSongsterrHighlight(tab, P);
+      } else if (inl.vocals.length) {
+        clearSung();
+        if (lyr.lines.length) buildInline(tab, P, placeWords(P, getOffset()), placedCache.sig); else clearInline(tab);
       } else {
         clearSung();
-        if (lyr.lines.length) buildInline(tab, P); else clearInline(tab);
+        const o = getOffset();
+        if (lyr.lines.length) buildInline(tab, P, placeLines(P, o), 'lines|' + lyr.key + '|' + o + '|' + P[0]); else clearInline(tab);
       }
     }
     highlight();
@@ -699,7 +736,7 @@
       toggle.addEventListener('change', (e) => {
         const o = e.target.dataset.o;
         if (o === 'strip') { if (e.target.checked === hidden) toggleHidden(); }
-        else if (o === 'inline') setInlineHidden(!e.target.checked);
+        else if (o === 'inline') { if (lineMode()) setLinesOn(e.target.checked); else setInlineHidden(!e.target.checked); }
       });
       toggle.addEventListener('click', (e) => e.stopPropagation());
       document.addEventListener('click', () => toggle.classList.remove('open'));
@@ -709,14 +746,16 @@
     toggle.style.transform = `scale(${1 / zoom})`;
     const [cbStrip, cbInline] = toggle.querySelectorAll('input');
     if (cbStrip.checked === hidden) cbStrip.checked = !hidden;
-    if (cbInline.checked === inlineHidden) cbInline.checked = !inlineHidden;
-    const label = inl.songsterrLyrics ? 'Highlight Songsterr’s lyrics' : 'Lyrics under the tab';
-    const note = !inl.tracks ? '' : !inl.vocals.length ? 'This tab has no vocal track, so only the strip is available.'
+    const inlineOn = lineMode() ? linesOn : !inlineHidden;
+    if (cbInline.checked !== inlineOn) cbInline.checked = inlineOn;
+    const label = inl.songsterrLyrics ? 'Highlight Songsterr’s lyrics'
+      : lineMode() ? 'Lyric lines under the tab (rough)' : 'Lyrics under the tab';
+    const note = !inl.tracks ? ''
+      : lineMode() ? 'No vocal track on this tab: each line is placed where its timing says it starts. A rough guide; use − / + on the strip to adjust.'
       : inl.songsterrLyrics ? 'Songsterr has lyrics for this tab; they turn green as they’re sung.' : '';
     const lab = toggle.querySelector('.tz-inl-label'), nt = toggle.querySelector('.tz-inl-note');
     if (lab.textContent !== label) lab.textContent = label;
     if (nt.textContent !== note) nt.textContent = note;
-    cbInline.disabled = !!inl.tracks && !inl.vocals.length;
   }
 
   function loop() {
