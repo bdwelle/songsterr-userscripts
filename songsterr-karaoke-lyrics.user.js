@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Songsterr Karaoke Lyrics
 // @namespace    bowen.songsterr.lyrics
-// @version      1.3
-// @description  Karaoke-style synced lyrics for Songsterr: in a strip at the top, and (for tabs with a vocal melody track) under the tab, each word on the note it's sung on. Timed to the original (YouTube) audio; lyrics from LRCLIB (lrclib.net).
+// @version      1.4
+// @description  Karaoke-style lyrics for Songsterr: a synced strip at the top, and lyrics under the tab that turn green as they're sung (Songsterr's own lyrics where it has them; otherwise LRCLIB lyrics placed on the vocal track's notes). Timed to the original (YouTube) audio.
 // @match        https://www.songsterr.com/*
 // @homepageURL  https://github.com/bdwelle/songsterr-userscripts
 // @updateURL    https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-karaoke-lyrics.user.js
@@ -24,10 +24,16 @@
  *   − / +   nudge the lyrics earlier / later (remembered per song)
  *   ×       hide the strip; Alt+L (Option+L) shows/hides it
  *
- * For tabs that include the vocal melody as its own track, the words are also
- * written under the tab, each on the vocal note it's sung on, and turn green
- * as they're sung. See "Lyrics under the tab" below for how. Alt+K (Option+K)
- * shows/hides them.
+ * Under the tab:
+ *   - If Songsterr has its own lyrics for the tab (e.g. Roxanne), each of its
+ *     words turns green as it's sung. Nothing else is drawn.
+ *   - Otherwise, if the tab has a vocal melody track (e.g. The Guns of
+ *     Brixton), the LRCLIB lyrics are written under the tab on the vocal notes
+ *     and turn green as they're sung. Word placement there is approximate.
+ *   See "Lyrics under the tab" below for how.
+ *
+ * The ♪ button (top right) switches the strip and the under-tab lyrics on and
+ * off. Alt+L (Option+L) and Alt+K (Option+K) do the same.
  *
  * Works alongside the "Songsterr Tab-Only Zoom" script: the strip stays the
  * same size when you use browser zoom.
@@ -231,30 +237,35 @@
     elCur.style.backgroundImage = `linear-gradient(90deg, #4ade80 ${pct}, #ffffff ${pct})`;
   }
 
-  // ---- Lyrics under the tab, on the vocal track's notes ------------------
-  // Only for tabs that include the vocal melody as its own track. Each sung
-  // syllable is a note in that track, so instead of guessing where words fall
-  // we put them on those notes:
-  //   1. Songsterr's bar timings for the YouTube video give each vocal note a
-  //      time; each lyric line takes the notes between its timestamp and the
-  //      next line's.
-  //   2. The line's syllables go onto those notes in order; each word is
-  //      written under the note of its first syllable. If the syllable count
-  //      and note count differ (the syllable count is a guess from spelling),
-  //      it fills from the start of the line, so only the last word or two
-  //      can be off by a note.
-  //   3. The note's rhythmic position is placed against the drawn bass beats
-  //      in that bar (Songsterr doesn't space beats evenly), so each word
-  //      sits under the bass note played at the same moment.
-  // Words turn green as they're sung. Alt+K (Option+K) shows/hides them.
-  // Assumes bars are played in written order (no repeat signs).
-  const inl = { key: null, status: '', tracks: null, points: null, vocal: -1 };
+  // ---- Lyrics under the tab -----------------------------------------------
+  // Two cases, both timed by Songsterr's own bar timings for the YouTube video
+  // ("video points"), and both assuming the tab is played straight through
+  // (no repeat signs):
+  //
+  //  A. Songsterr already has lyrics for this tab. Its own words appear under
+  //     the tab, each placed on its note by the tab's author. We draw nothing;
+  //     each of Songsterr's words turns green as it's sung. A word's time comes
+  //     from where Songsterr drew it: its position in the bar (measured against
+  //     the drawn bass beats) is snapped to the nearest vocal note there.
+  //
+  //  B. No Songsterr lyrics, but the tab has a vocal melody track. We write the
+  //     LRCLIB lyrics under the tab on the vocal notes: each lyric line takes
+  //     the vocal notes between its timestamp and the next line's, and its
+  //     syllables go onto those notes in order. Syllables are counted from
+  //     spelling, so a line can end up a note or so off.
+  //
+  // The ♪ button (top right) switches the strip and the under-tab lyrics on and
+  // off; Alt/Option+L and Alt/Option+K do the same.
+  const inl = { key: null, tracks: null, points: null, vocals: [], songsterrLyrics: false, pickup: 0 };
   let inlineHidden = localStorage.getItem('tzVocalLyricsHidden') === '1';
+  function setInlineHidden(v) {
+    inlineHidden = v;
+    localStorage.setItem('tzVocalLyricsHidden', v ? '1' : '0');
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyK') {
-      inlineHidden = !inlineHidden;
-      localStorage.setItem('tzVocalLyricsHidden', inlineHidden ? '1' : '0');
+      setInlineHidden(!inlineHidden);
       e.preventDefault(); e.stopPropagation();   // keep Songsterr's own K (transpose) out of it
     }
   }, true);
@@ -263,10 +274,13 @@
     return performance.getEntriesByType('resource').map((e) => e.name.split('?')[0]).filter((u) => re.test(u));
   }
 
+  const hasNotes = (t) => t.measures.some((m) => m.voices?.[0]?.beats?.some((b) => !b.rest && b.notes?.some((n) => !n.rest)));
+  const hasSongsterrLyrics = (t) => Array.isArray(t.newLyrics) && t.newLyrics.some((l) => (l.text || '').replace(/[\s_-]/g, ''));
+
   // Load all of this revision's track files and its video bar timings.
   async function loadTabData(trackBase, pointsUrl) {
     const key = trackBase + '|' + pointsUrl;
-    inl.key = key; inl.tracks = null; inl.points = null; inl.vocal = -1;
+    inl.key = key; inl.tracks = null; inl.points = null; inl.vocals = []; inl.songsterrLyrics = false; inl.pickup = 0;
     try {
       const tracks = [];
       for (let i = 0; i < 32; i++) {
@@ -278,10 +292,17 @@
       if (inl.key !== key) return;
       inl.tracks = tracks;
       inl.points = (Array.isArray(pts) ? pts : [pts]).filter((v) => Array.isArray(v.points) && v.points.length > 1);
-      // The vocal melody track: named or described as vocals/voice, with notes.
-      inl.vocal = tracks.findIndex((t) => /vocal|voice|voz|chant/i.test((t.name || '') + ' ' + (t.instrument || '')) &&
-        t.measures.some((m) => m.voices?.[0]?.beats?.some((b) => !b.rest && b.notes?.some((n) => !n.rest))));
-    } catch (_) { /* no inline lyrics */ }
+      inl.songsterrLyrics = tracks.some(hasSongsterrLyrics);
+      // A song that starts with a pickup (a first bar shorter than its time
+      // signature) has that bar unnumbered: displayed bar 1 is the data's 2nd bar.
+      const m0 = tracks[0]?.measures?.[0];
+      const sig = m0?.signature || [4, 4];
+      const len0 = (m0?.voices?.[0]?.beats || []).filter((b) => !b.graceNote).reduce((a, b) => a + beatLen(b), 0);
+      inl.pickup = m0 && len0 > 0 && len0 < sig[0] / sig[1] - 1e-6 ? 1 : 0;
+      // Vocal tracks: named or described as vocals/voice, or carrying lyrics.
+      inl.vocals = tracks.map((t, i) => i).filter((i) => hasNotes(tracks[i]) &&
+        (/vocal|voice|voz|chant/i.test((tracks[i].name || '') + ' ' + (tracks[i].instrument || '')) || hasSongsterrLyrics(tracks[i])));
+    } catch (_) { /* no under-tab lyrics */ }
   }
 
   function currentVideoId() {
@@ -299,14 +320,19 @@
       inl.points.find((x) => !x.feature) || inl.points[0];
     return v.points.map(Number);
   }
+  // Displayed bar number <-> index into the track data / bar timings.
+  const barIdx = (n) => n - 1 + inl.pickup;
+  const barNum = (i) => i + 1 - inl.pickup;
+  const barSpan = (P, i) => (i + 1 < P.length ? P[i + 1] : P[i] + (P[i] - P[i - 1] || 2)) - P[i];
 
   const tupletFactor = (n) => (n ? Math.pow(2, Math.floor(Math.log2(n))) / n : 1);
   const beatLen = (b) => (b.duration[0] / b.duration[1]) * tupletFactor(b.tuplet);
   const isSounding = (b) => !b.rest && b.notes && b.notes.some((n) => !n.rest);
 
-  // Onsets of notes in a measure, as fractions of the measure.
+  // Onsets of notes in a measure, as fractions of the measure. Grace notes take
+  // no time and are skipped.
   function onsets(measure, { skipTies } = {}) {
-    const beats = measure?.voices?.[0]?.beats || [];
+    const beats = (measure?.voices?.[0]?.beats || []).filter((b) => !b.graceNote);
     const len = beats.reduce((a, b) => a + beatLen(b), 0) || 1;
     const out = [];
     let t = 0;
@@ -317,7 +343,24 @@
     return out;
   }
 
-  // Rough English syllable count, for matching words to notes.
+  // Sung notes of all vocal tracks, in time order: { bar, frac, time }.
+  let notesCache = { sig: '', notes: [] };
+  function vocalNotes(P) {
+    const sig = inl.key + '|' + P[0] + '|' + P.length + '|' + inl.vocals.join(',') + '|' + inl.pickup;
+    if (notesCache.sig === sig) return notesCache.notes;
+    const notes = [];
+    for (const vi of inl.vocals) {
+      inl.tracks[vi].measures.forEach((m, i) => {
+        if (i >= P.length) return;
+        for (const f of onsets(m, { skipTies: true })) notes.push({ bar: barNum(i), frac: f, time: P[i] + f * barSpan(P, i) });
+      });
+    }
+    notes.sort((a, b) => a.time - b.time);
+    notesCache = { sig, notes };
+    return notes;
+  }
+
+  // Rough English syllable count, for matching words to notes (case B).
   function syllables(word) {
     let w = word.toLowerCase().replace(/[^a-z']/g, '').replace(/'/g, '');
     if (!w) return 0;
@@ -327,19 +370,13 @@
     return Math.max(1, m ? m.length : 1);
   }
 
-  // Every lyric word -> the vocal note it starts on: { bar, frac, time }.
+  // Case B: every LRCLIB word -> the vocal note it starts on: { bar, frac, time }.
   let placedCache = { sig: '', words: [] };
   function placeWords(P, off) {
     const L = lyr.lines;
     const sig = inl.key + '|' + lyr.key + '|' + L.length + '|' + off + '|' + P[0] + '|' + P.length;
     if (placedCache.sig === sig) return placedCache.words;
-    const vocal = inl.tracks[inl.vocal];
-    const notes = [];
-    vocal.measures.forEach((m, i) => {
-      if (i >= P.length) return;
-      const span = (i + 1 < P.length ? P[i + 1] : P[i] + (P[i] - P[i - 1] || 2)) - P[i];
-      for (const f of onsets(m, { skipTies: true })) notes.push({ bar: i + 1, frac: f, time: P[i] + f * span });
-    });
+    const notes = vocalNotes(P);
     const words = [];
     const lead = 0.25;   // lyric timestamps tend to come just before the sung note
     for (let i = 0; i < L.length; i++) {
@@ -367,14 +404,28 @@
     .tz-inl span { position: absolute; bottom: .25em; white-space: nowrap;
       font: 600 1em/1.2 system-ui, sans-serif; color: #8a8a8a; transition: color .1s; }
     .tz-inl span.tz-on { color: #16a34a; }
+    text.tz-sung { fill: #16a34a !important; font-weight: 700; }
     html.tz-inl-hidden .tz-inl { display: none; }
-    html.tz-inl-hidden .tz-inl-wrap { padding-bottom: 0 !important; }`;
+    html.tz-inl-hidden .tz-inl-wrap { padding-bottom: 0 !important; }
+    #tz-lyr-toggle { position: fixed; top: 8px; right: 8px; z-index: 2147483646; transform-origin: 100% 0;
+      font: 13px/1.2 system-ui, sans-serif; color: #fff; }
+    #tz-lyr-toggle > button { all: unset; cursor: pointer; display: block; margin-left: auto; width: 30px; height: 30px;
+      border-radius: 50%; background: rgba(20,20,24,.75); text-align: center; line-height: 30px; font-size: 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+    #tz-lyr-toggle > button:hover { background: rgba(20,20,24,.95); }
+    #tz-lyr-toggle .tz-menu { display: none; margin-top: 6px; padding: 8px 12px; border-radius: 10px;
+      background: rgba(20,20,24,.9); box-shadow: 0 4px 16px rgba(0,0,0,.3); white-space: nowrap; }
+    #tz-lyr-toggle.open .tz-menu { display: block; }
+    #tz-lyr-toggle label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+    #tz-lyr-toggle .tz-note { opacity: .6; font-size: 11px; padding-top: 4px; }`;
   (document.head || document.documentElement).appendChild(inlineCss);
 
-  let inlineWords = [];   // { el, time, line } for highlighting
+  let inlineWords = [];   // case B: { el, time, line }
+  let sungTokens = [];    // case A: { el, time }
   let lastInlineBuild = 0;
 
-  // Where each bass beat in a bar is drawn, from the stems in the rhythm notation.
+  // Where each beat of the shown track (normally the bass) is drawn in a bar,
+  // from the stems in its rhythm notation: [{ f, x }] per bar number.
   function beatAnchors(svg, bars, shown) {
     const paths = [...svg.querySelectorAll('path[class*="voice"]')].map((p) => {
       const ms = [...(p.getAttribute('d') || '').matchAll(/M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]);
@@ -385,7 +436,7 @@
     const out = new Map();
     bars.forEach((b, k) => {
       const x1 = k + 1 < bars.length ? bars[k + 1].x : Infinity;
-      const ons = onsets(shown?.measures?.[b.n - 1]);
+      const ons = onsets(shown?.measures?.[barIdx(b.n)]);
       for (const xs of paths) {
         const inBar = xs.filter((x) => x >= b.x && x < x1);
         if (inBar.length && inBar.length === ons.length) {
@@ -397,46 +448,142 @@
     return out;
   }
 
-  function xForFrac(anchors, f, barX, barEnd) {
+  // Piecewise-linear map between position in the bar (fraction) and x.
+  function barCurve(anchors, barX, barEnd) {
     const pad = 43;   // Songsterr's gap between a bar line and its first beat
     const a = anchors && anchors.length ? anchors : [{ f: 0, x: barX + pad }];
-    const pts = [...(a[0].f > 0 ? [{ f: 0, x: Math.min(a[0].x, barX + pad) }] : []), ...a, { f: 1, x: barEnd }];
+    return [...(a[0].f > 0 ? [{ f: 0, x: Math.min(a[0].x, barX + pad) }] : []), ...a, { f: 1, x: barEnd }];
+  }
+  function xForFrac(pts, f) {
     for (let i = 0; i + 1 < pts.length; i++) {
       if (f <= pts[i + 1].f) {
         const s = (f - pts[i].f) / Math.max(1e-6, pts[i + 1].f - pts[i].f);
         return pts[i].x + s * (pts[i + 1].x - pts[i].x);
       }
     }
-    return barEnd;
+    return pts[pts.length - 1].x;
+  }
+  function fracForX(pts, x) {
+    if (x <= pts[0].x) return pts[0].f;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      if (x <= pts[i + 1].x) {
+        const s = (x - pts[i].x) / Math.max(1e-6, pts[i + 1].x - pts[i].x);
+        return pts[i].f + s * (pts[i + 1].f - pts[i].f);
+      }
+    }
+    return 1;
   }
 
-  function buildInline() {
-    const tab = document.getElementById('tablature');
-    document.documentElement.classList.toggle('tz-inl-hidden', inlineHidden);
-    inlineWords = [];
-    if (!tab || inlineHidden || !lyr.lines.length || !inl.tracks || inl.vocal < 0) return;
-    const P = barTimes();
-    if (!P) return;
-    const off = getOffset();
-    const words = placeWords(P, off);
-    if (!words.length) return;
-    const byBar = new Map();
-    for (const w of words) { if (!byBar.has(w.bar)) byBar.set(w.bar, []); byBar.get(w.bar).push(w); }
-
+  // Lines of the tab on screen, with what we need to position things on them.
+  function tabLines(tab) {
+    const out = [];
     for (const svg of tab.querySelectorAll('svg[class*="multiTrackLineGroup"]')) {
-      const wrap = svg.parentElement;
       const r = svg.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       const vb = svg.viewBox && svg.viewBox.baseVal;
-      const scale = vb && vb.width ? r.width / vb.width : 1;
-      const vbx = vb ? vb.x : 0, vbw = vb && vb.width ? vb.width : r.width;
       const bars = [...svg.querySelectorAll('text[class*="number"]')]
         .map((n) => ({ n: +n.textContent, x: +n.getAttribute('x') }))
         .filter((b) => b.n > 0).sort((a, b) => a.x - b.x);
       if (!bars.length) continue;
-      // Which track this line shows (normally the bass), via Songsterr's part id.
       const partId = svg.querySelector('[data-part-id]')?.getAttribute('data-part-id');
-      const sig = placedCache.sig + '|' + bars.map((b) => b.n).join(',') + '|' + Math.round(r.width) + '|' + partId;
+      const shown = partId != null ? inl.tracks.find((t) => String(t.partId) === partId) : null;
+      const vbx = vb ? vb.x : 0, vbw = vb && vb.width ? vb.width : r.width;
+      out.push({ svg, r, bars, partId, shown, vbx, vbw, scale: vb && vb.width ? r.width / vb.width : 1 });
+    }
+    return out;
+  }
+
+  // Case A: Songsterr's own lyric words, each given the time it's sung.
+  let lyricClass = null;
+  function buildSongsterrHighlight(tab, P) {
+    sungTokens = [];
+    const notes = vocalNotes(P);
+    const lines = tabLines(tab);
+    // Songsterr's lyric text style: the most common text style below the staff
+    // that isn't a bar number or an effect label.
+    if (!lyricClass) {
+      const counts = {};
+      for (const { svg } of lines) {
+        for (const t of svg.querySelectorAll('text')) {
+          const c = t.className.baseVal || '';
+          if (!c || /number|marker/i.test(c) || t.closest('[data-effect-run]') || !(+t.getAttribute('y') > 0)) continue;
+          counts[c] = (counts[c] || 0) + 1;
+        }
+      }
+      lyricClass = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || null;
+      if (!lyricClass) return;
+    }
+    for (const ln of lines) {
+      const anchors = ln.shown ? beatAnchors(ln.svg, ln.bars, ln.shown) : new Map();
+      const curves = ln.bars.map((b, k) => barCurve(anchors.get(b.n), b.x, k + 1 < ln.bars.length ? ln.bars[k + 1].x : ln.vbx + ln.vbw - 4));
+      const lineBars = new Set(ln.bars.map((b) => b.n));
+      // Where each vocal note on this line would be drawn.
+      const cands = notes.filter((n) => lineBars.has(n.bar)).map((n) => {
+        const k = ln.bars.findIndex((b) => b.n === n.bar);
+        return { x: xForFrac(curves[k], n.frac), time: n.time };
+      });
+      const toks = [...ln.svg.getElementsByClassName(lyricClass)]
+        .filter((t) => t.tagName.toLowerCase() === 'text' && /[\p{L}\p{N}]/u.test(t.textContent));
+      const items = toks.map((t) => {
+        let cx;
+        try {
+          const bb = t.getBBox();
+          cx = bb.x + bb.width / 2;
+        } catch (_) { cx = +t.getAttribute('x'); }
+        return { t, cx };
+      }).sort((a, b) => a.cx - b.cx);
+      cands.sort((a, b) => a.x - b.x);
+      // Match words to vocal notes one-to-one, in order along the line, keeping
+      // each word as close as possible to its note (Songsterr nudges crowded
+      // words sideways, so plain nearest-note matching can double up).
+      const I = items.length, J = cands.length, SKIP_WORD = 30;
+      const D = Array.from({ length: I + 1 }, () => new Float64Array(J + 1).fill(Infinity));
+      const B = Array.from({ length: I + 1 }, () => new Int8Array(J + 1));
+      for (let j = 0; j <= J; j++) D[0][j] = 0;
+      for (let i = 1; i <= I; i++) {
+        D[i][0] = D[i - 1][0] + SKIP_WORD; B[i][0] = 1;
+        for (let j = 1; j <= J; j++) {
+          let best = D[i][j - 1], b = 2;                                     // note without a word
+          const sw = D[i - 1][j] + SKIP_WORD; if (sw < best) { best = sw; b = 1; }   // word not on a note
+          const d = Math.abs(items[i - 1].cx - cands[j - 1].x);
+          const mt = D[i - 1][j - 1] + (d < 30 ? d : Infinity); if (mt < best) { best = mt; b = 0; }
+          D[i][j] = best; B[i][j] = b;
+        }
+      }
+      const noteFor = new Array(I).fill(null);
+      for (let i = I, j = J; i > 0;) {
+        const b = j === 0 ? 1 : B[i][j];
+        if (b === 0) { noteFor[i - 1] = cands[j - 1]; i--; j--; } else if (b === 1) i--; else j--;
+      }
+      items.forEach(({ t, cx }, k) => {
+        let time;
+        if (noteFor[k]) time = noteFor[k].time;
+        else {
+          // Not on a vocal note: work the time out from its position.
+          let kb = ln.bars.length - 1;
+          while (kb > 0 && cx < ln.bars[kb].x) kb--;
+          const bi = barIdx(ln.bars[kb].n);
+          if (bi < 0 || bi >= P.length) return;
+          time = P[bi] + fracForX(curves[kb], cx) * barSpan(P, bi);
+        }
+        sungTokens.push({ el: t, time });
+      });
+    }
+    sungTokens.sort((a, b) => a.time - b.time);
+  }
+
+  // Case B: write the LRCLIB words under the tab.
+  function buildInline(tab, P) {
+    inlineWords = [];
+    const words = placeWords(P, getOffset());
+    if (!words.length) return;
+    const byBar = new Map();
+    for (const w of words) { if (!byBar.has(w.bar)) byBar.set(w.bar, []); byBar.get(w.bar).push(w); }
+
+    for (const ln of tabLines(tab)) {
+      const { svg, r, bars, scale, vbx, vbw } = ln;
+      const wrap = svg.parentElement;
+      const sig = placedCache.sig + '|' + bars.map((b) => b.n).join(',') + '|' + Math.round(r.width) + '|' + ln.partId;
       let layer = wrap.querySelector(':scope > .tz-inl');
       if (layer && layer.dataset.sig === sig) {
         for (const s of layer.children) inlineWords.push({ el: s, time: +s.dataset.time, line: +s.dataset.line });
@@ -450,14 +597,12 @@
       layer.style.fontSize = (12 * scale).toFixed(1) + 'px';
       wrap.style.setProperty('--tz-inl-pad', (1.7 * 12 * scale).toFixed(1) + 'px');
 
-      // The track being shown (normally the bass) tells us where beats are drawn.
-      const shown = partId != null ? inl.tracks.find((t) => String(t.partId) === partId) : null;
-      const anchors = shown ? beatAnchors(svg, bars, shown) : new Map();
+      const anchors = ln.shown ? beatAnchors(svg, bars, ln.shown) : new Map();
       let prevEnd = -Infinity;
       bars.forEach((b, k) => {
-        const barEnd = k + 1 < bars.length ? bars[k + 1].x : vbx + vbw - 4;
+        const curve = barCurve(anchors.get(b.n), b.x, k + 1 < bars.length ? bars[k + 1].x : vbx + vbw - 4);
         for (const w of byBar.get(b.n) || []) {
-          const xv = xForFrac(anchors.get(b.n), w.frac, b.x, barEnd);
+          const xv = xForFrac(curve, w.frac);
           const s = document.createElement('span');
           s.textContent = w.word;
           s.dataset.time = w.time;
@@ -474,17 +619,42 @@
     }
   }
 
-  // Words of the line being sung turn green as each is reached.
-  function highlightInline() {
-    if (!inlineWords.length) return;
+  function clearInline(tab) {
+    for (const l of tab.querySelectorAll('.tz-inl')) l.remove();
+    for (const w of tab.querySelectorAll('.tz-inl-wrap')) w.classList.remove('tz-inl-wrap');
+    inlineWords = [];
+  }
+  function clearSung() {
+    for (const t of sungTokens) t.el.classList.remove('tz-sung');
+    sungTokens = [];
+  }
+
+  function highlight() {
     const now = ytNow();
     const playing = yt.state === 1 || yt.t > 0;
-    const t = now - getOffset();
-    let line = -1;
-    for (let k = 0; k < lyr.lines.length && lyr.lines[k].t <= t + 0.25; k++) line = k;
-    for (const w of inlineWords) {
-      const on = playing && w.line === line && w.time <= now + 0.05;
-      if (w.el.classList.contains('tz-on') !== on) w.el.classList.toggle('tz-on', on);
+    // Case A: a phrase's words turn green as they're sung and stay green until
+    // the next phrase starts (a gap of over 1.2 s between words ends a phrase).
+    if (sungTokens.length) {
+      let cur = -1;
+      for (let k = 0; k < sungTokens.length && sungTokens[k].time <= now + 0.03; k++) cur = k;
+      let start = cur;
+      while (start > 0 && sungTokens[start].time - sungTokens[start - 1].time <= 1.2) start--;
+      const nextGap = cur >= 0 && cur + 1 < sungTokens.length ? sungTokens[cur + 1].time - sungTokens[cur].time : Infinity;
+      const phraseOver = cur >= 0 && nextGap > 1.2 && now - sungTokens[cur].time > 1.2;
+      sungTokens.forEach((t, k) => {
+        const on = playing && cur >= 0 && !phraseOver && k >= start && k <= cur;
+        if (t.el.classList.contains('tz-sung') !== on) t.el.classList.toggle('tz-sung', on);
+      });
+    }
+    // Case B: words of the line being sung turn green as each is reached.
+    if (inlineWords.length) {
+      const t = now - getOffset();
+      let line = -1;
+      for (let k = 0; k < lyr.lines.length && lyr.lines[k].t <= t + 0.25; k++) line = k;
+      for (const w of inlineWords) {
+        const on = playing && w.line === line && w.time <= now + 0.05;
+        if (w.el.classList.contains('tz-on') !== on) w.el.classList.toggle('tz-on', on);
+      }
     }
   }
 
@@ -493,16 +663,66 @@
     const pu = resourceUrls(/\/api\/video-points\/\d+\/\d+\/list$/).pop();
     if (tb && pu) {
       const base = tb.replace(/\d+\.json$/, '');
-      if (base + '|' + pu !== inl.key) loadTabData(base, pu);
+      if (base + '|' + pu !== inl.key) { lyricClass = null; loadTabData(base, pu); }
     }
     const now = performance.now();
-    if (now - lastInlineBuild > 250) { lastInlineBuild = now; buildInline(); }
-    highlightInline();
+    if (now - lastInlineBuild > 250) {
+      lastInlineBuild = now;
+      const tab = document.getElementById('tablature');
+      document.documentElement.classList.toggle('tz-inl-hidden', inlineHidden);
+      const P = inl.tracks ? barTimes() : null;
+      if (!tab || inlineHidden || !P || !inl.vocals.length) {
+        if (tab) { clearSung(); clearInline(tab); }
+      } else if (inl.songsterrLyrics) {
+        clearInline(tab);
+        buildSongsterrHighlight(tab, P);
+      } else {
+        clearSung();
+        if (lyr.lines.length) buildInline(tab, P); else clearInline(tab);
+      }
+    }
+    highlight();
+  }
+
+  // ---- On/off switches -----------------------------------------------------
+  let toggle = null;
+  function renderToggle() {
+    if (!songOnPage()) { if (toggle) toggle.style.display = 'none'; return; }
+    if (!toggle) {
+      toggle = document.createElement('div');
+      toggle.id = 'tz-lyr-toggle';
+      toggle.innerHTML = `<button title="Lyrics options">♪</button><div class="tz-menu">
+        <label><input type="checkbox" data-o="strip"> Lyrics strip <span class="tz-note">Option+L</span></label>
+        <label><input type="checkbox" data-o="inline"> <span class="tz-inl-label">Lyrics under the tab</span> <span class="tz-note">Option+K</span></label>
+        <div class="tz-note tz-inl-note"></div></div>`;
+      toggle.querySelector('button').addEventListener('click', (e) => { toggle.classList.toggle('open'); e.stopPropagation(); });
+      toggle.addEventListener('change', (e) => {
+        const o = e.target.dataset.o;
+        if (o === 'strip') { if (e.target.checked === hidden) toggleHidden(); }
+        else if (o === 'inline') setInlineHidden(!e.target.checked);
+      });
+      toggle.addEventListener('click', (e) => e.stopPropagation());
+      document.addEventListener('click', () => toggle.classList.remove('open'));
+      document.body.appendChild(toggle);
+    }
+    toggle.style.display = '';
+    toggle.style.transform = `scale(${1 / zoom})`;
+    const [cbStrip, cbInline] = toggle.querySelectorAll('input');
+    if (cbStrip.checked === hidden) cbStrip.checked = !hidden;
+    if (cbInline.checked === inlineHidden) cbInline.checked = !inlineHidden;
+    const label = inl.songsterrLyrics ? 'Highlight Songsterr’s lyrics' : 'Lyrics under the tab';
+    const note = !inl.tracks ? '' : !inl.vocals.length ? 'This tab has no vocal track, so only the strip is available.'
+      : inl.songsterrLyrics ? 'Songsterr has lyrics for this tab; they turn green as they’re sung.' : '';
+    const lab = toggle.querySelector('.tz-inl-label'), nt = toggle.querySelector('.tz-inl-note');
+    if (lab.textContent !== label) lab.textContent = label;
+    if (nt.textContent !== note) nt.textContent = note;
+    cbInline.disabled = !!inl.tracks && !inl.vocals.length;
   }
 
   function loop() {
     try { renderLyrics(); } catch (_) {}
     try { renderInline(); } catch (_) {}
+    try { renderToggle(); } catch (_) {}
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
