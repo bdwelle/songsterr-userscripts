@@ -5,7 +5,7 @@ Two independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [S
 | Script | Version | What it does |
 |---|---|---|
 | [`songsterr-tab-zoom.user.js`](songsterr-tab-zoom.user.js) | 4.0 | Zoom the tab, not the player |
-| [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.5 | Karaoke-style synced lyrics |
+| [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.6 | Karaoke-style synced lyrics |
 
 ## Songsterr Tab-Only Zoom
 
@@ -30,7 +30,7 @@ Fetches timestamped lyrics from [LRCLIB](https://lrclib.net) and shows the previ
 
 - **Songs where Songsterr has lyrics** (e.g. Roxanne): Songsterr's own words under the tab turn green as they're sung. Each word's time comes from Songsterr's placement: its position is matched to the vocal note it sits on, and that note's time comes from Songsterr's sync with the YouTube video. On Roxanne, 222 of 230 words matched the exact note in Songsterr's lyric data; the rest are within a note.
 - **Songs without Songsterr lyrics but with a vocal melody track** (e.g. The Guns of Brixton): the LRCLIB lyrics are written under the tab on the vocal notes and turn green as they're sung. Placement here is approximate: LRCLIB's timing only marks where lines start, so words can land a note or more off. Tested against Roxanne's real lyrics, roughly half the words landed on the exact note.
-- **Songs with no vocal track at all** (e.g. Moving in Stereo): an optional, rougher mode writes each LRCLIB line once, under the beat where its timestamp says it starts, and turns it green while it's sung. It doesn't place individual words. LRCLIB's timing can be off by a second or more, so use **− / +** on the strip to line it up (that shifts both). Off by default.
+- **Songs with no vocal track at all** (e.g. Moving in Stereo): an optional, rougher mode writes each LRCLIB line once, under the beat where its timestamp says it starts, and turns it green while it's sung. It doesn't place individual words. LRCLIB's timestamps usually run a little ahead of the audio (about 0.6 s on History Lesson Part 2), so the script measures that per song, finding the shift that puts the most lines on a bar line, and applies it to these lines and the strip when most lines agree. Fine-tune with **− / +** on the strip (that shifts both). Off by default.
 - The ♪ menu or **Alt/Option+K** switches this on or off (on a tab with no vocal track, it switches the line-by-line mode).
 - Assumes the tab is played straight through (no repeat signs).
 
@@ -46,6 +46,6 @@ Scripts installed this way update automatically when a new version is pushed her
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.5`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.6`.
 
 Both scripts depend on details of Songsterr's page that can change with Songsterr updates.

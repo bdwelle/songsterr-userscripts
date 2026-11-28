@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Songsterr Karaoke Lyrics
 // @namespace    bowen.songsterr.lyrics
-// @version      1.5
+// @version      1.6
 // @description  Karaoke-style lyrics for Songsterr: a synced strip at the top, and lyrics under the tab that turn green as they're sung (Songsterr's own lyrics where it has them; otherwise LRCLIB lyrics placed on the vocal track's notes). Timed to the original (YouTube) audio.
 // @match        https://www.songsterr.com/*
 // @homepageURL  https://github.com/bdwelle/songsterr-userscripts
@@ -32,7 +32,10 @@
  *     and turn green as they're sung. Word placement there is approximate.
  *   - If there's no vocal track at all (e.g. Moving in Stereo), an optional,
  *     rougher mode writes each LRCLIB line once under the beat where its
- *     timestamp says it starts. Off by default.
+ *     timestamp says it starts. Off by default. LRCLIB timestamps usually run a
+ *     little ahead of the audio, by an amount that varies by song, so the
+ *     script measures it per song (the shift that puts most lines on a bar
+ *     line) and applies it to these lines and the strip.
  *   See "Lyrics under the tab" below for how.
  *
  * The ♪ button (top right) switches the strip and the under-tab lyrics on and
@@ -212,8 +215,9 @@
     strip.style.transform = `translateX(-50%) scale(${1 / zoom})`;
     if (hidden) return;
 
-    const off = getOffset();
-    setText(elOff, off ? (off > 0 ? '+' : '') + off.toFixed(2) + 's' : '');
+    const off = lyricOffset();
+    const manual = getOffset();
+    setText(elOff, manual ? (manual > 0 ? '+' : '') + manual.toFixed(2) + 's' : '');
 
     let msg = lyr.status;
     if (!msg && !lyr.lines.length) msg = 'Looking up lyrics…';
@@ -587,15 +591,61 @@
 
   // Case B: write the LRCLIB words under the tab.
   // Case C: each LRCLIB line -> the bar (and spot in it) where it starts.
+  // Lyric timestamps mark the moment just before a line is sung, so a line that
+  // starts on a bar line can land at the end of the previous bar (or previous
+  // tab line). Allow for that lead, then snap to the nearest beat if it's close,
+  // since sung lines nearly always start on a beat.
+  const LINE_LEAD = 0.25, BEAT_SNAP = 0.3;
+
+  // How far ahead of Songsterr's audio this song's lyric timestamps run, found
+  // by trying shifts of up to ±1.5 s and keeping the one that puts the most
+  // lines on a bar line (sung lines mostly start on a downbeat). Only used when
+  // most lines agree; otherwise 0, and placement falls back to LINE_LEAD.
+  let autoCache = { sig: '', shift: 0 };
+  function autoShift() {
+    if (!lineMode() || !lyr.lines.length) return 0;
+    const P = barTimes();
+    if (!P) return 0;
+    const sig = lyr.key + '|' + lyr.lines.length + '|' + P[0] + '|' + P.length;
+    if (autoCache.sig === sig) return autoCache.shift;
+    const T = lyr.lines.filter((l) => l.text).map((l) => l.t);
+    const distToBar = (t) => {
+      let d = Infinity;
+      for (const p of P) { const x = Math.abs(t - p); if (x < d) d = x; }
+      return d;
+    };
+    let best = 0, bestCost = Infinity;
+    for (let sh = -1.5; sh <= 1.5001; sh += 0.02) {
+      let c = 0;
+      for (const t of T) c += Math.min(distToBar(t + sh), 0.5);
+      if (c < bestCost - 1e-9) { bestCost = c; best = sh; }
+    }
+    const close = T.filter((t) => distToBar(t + best) < 0.15).length;
+    const shift = T.length >= 4 && close >= 0.6 * T.length ? Math.round(best * 100) / 100 : 0;
+    autoCache = { sig, shift };
+    return shift;
+  }
+  // Lyric time + lyricOffset() = time in the audio.
+  function lyricOffset() { return getOffset() + autoShift(); }
+  function beatsInBar(i) {
+    let sig = [4, 4];
+    const ms = inl.tracks?.[0]?.measures || [];
+    for (let k = 0; k <= i && k < ms.length; k++) if (ms[k].signature) sig = ms[k].signature;
+    return Math.max(1, Math.round(sig[0] * (4 / sig[1])));   // quarter-note beats
+  }
   function placeLines(P, off) {
     const out = [];
     lyr.lines.forEach((l, i) => {
       if (!l.text) return;
-      const t = l.t + off;
+      const t = l.t + off + (autoShift() ? 0 : LINE_LEAD);
       for (let b = 0; b < P.length; b++) {
         const span = barSpan(P, b);
         if (t >= P[b] && t < P[b] + span) {
-          out.push({ word: l.text, line: i, bar: barNum(b), frac: (t - P[b]) / span, time: t });
+          let bar = b, frac = (t - P[b]) / span;
+          const n = beatsInBar(b), snapped = Math.round(frac * n) / n;
+          if (Math.abs(snapped - frac) * span <= BEAT_SNAP) frac = snapped;
+          if (frac >= 1 && bar + 1 < P.length) { bar += 1; frac = 0; }
+          out.push({ word: l.text, line: i, bar: barNum(bar), frac: Math.min(frac, 0.999), time: l.t + off });   // off includes autoShift()
           break;
         }
       }
@@ -680,7 +730,7 @@
     }
     // Case B: words of the line being sung turn green as each is reached.
     if (inlineWords.length) {
-      const t = now - getOffset();
+      const t = now - lyricOffset();
       let line = -1;
       for (let k = 0; k < lyr.lines.length && lyr.lines[k].t <= t + 0.25; k++) line = k;
       for (const w of inlineWords) {
@@ -714,7 +764,7 @@
         if (lyr.lines.length) buildInline(tab, P, placeWords(P, getOffset()), placedCache.sig); else clearInline(tab);
       } else {
         clearSung();
-        const o = getOffset();
+        const o = lyricOffset();
         if (lyr.lines.length) buildInline(tab, P, placeLines(P, o), 'lines|' + lyr.key + '|' + o + '|' + P[0]); else clearInline(tab);
       }
     }
