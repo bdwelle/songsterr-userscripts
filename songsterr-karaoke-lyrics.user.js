@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Songsterr Karaoke Lyrics
 // @namespace    bowen.songsterr.lyrics
-// @version      1.6
+// @version      1.7
 // @description  Karaoke-style lyrics for Songsterr: a synced strip at the top, and lyrics under the tab that turn green as they're sung (Songsterr's own lyrics where it has them; otherwise LRCLIB lyrics placed on the vocal track's notes). Timed to the original (YouTube) audio.
 // @match        https://www.songsterr.com/*
 // @homepageURL  https://github.com/bdwelle/songsterr-userscripts
@@ -660,9 +660,11 @@
     const byBar = new Map();
     for (const w of words) { if (!byBar.has(w.bar)) byBar.set(w.bar, []); byBar.get(w.bar).push(w); }
 
+    const used = new Set();
     for (const ln of tabLines(tab)) {
       const { svg, r, bars, scale, vbx, vbw } = ln;
       const wrap = svg.parentElement;
+      used.add(wrap);
       const sig = sigBase + '|' + bars.map((b) => b.n).join(',') + '|' + Math.round(r.width) + '|' + ln.partId;
       let layer = wrap.querySelector(':scope > .tz-inl');
       if (layer && layer.dataset.sig === sig) {
@@ -698,6 +700,14 @@
           inlineWords.push({ el: s, time: w.time, line: w.line });
         }
       });
+    }
+    // Songsterr only keeps the tab lines near the screen and reuses their
+    // containers; drop any lyric layer whose tab line has gone.
+    for (const l of tab.querySelectorAll('.tz-inl')) {
+      if (!used.has(l.parentElement)) {
+        l.parentElement.classList.remove('tz-inl-wrap');
+        l.remove();
+      }
     }
   }
 

@@ -5,7 +5,7 @@ Two independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [S
 | Script | Version | What it does |
 |---|---|---|
 | [`songsterr-tab-zoom.user.js`](songsterr-tab-zoom.user.js) | 4.0 | Zoom the tab, not the player |
-| [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.6 | Karaoke-style synced lyrics |
+| [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.7 | Karaoke-style synced lyrics |
 
 ## Songsterr Tab-Only Zoom
 
@@ -46,6 +46,6 @@ Scripts installed this way update automatically when a new version is pushed her
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.6`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`.
 
 Both scripts depend on details of Songsterr's page that can change with Songsterr updates.
