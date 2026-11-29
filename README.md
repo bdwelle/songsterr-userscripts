@@ -6,7 +6,7 @@ Independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [Songs
 |---|---|---|
 | [`songsterr-tab-zoom.user.js`](songsterr-tab-zoom.user.js) | 4.0 | Zoom the tab, not the player |
 | [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.7 | Karaoke-style synced lyrics |
-| [`songsterr-adaptive-speed.user.js`](songsterr-adaptive-speed.user.js) | 1.0 | Slower speed for busy bars |
+| [`songsterr-adaptive-speed.user.js`](songsterr-adaptive-speed.user.js) | 1.1 | Slower speed for busy bars |
 
 ## Songsterr Tab-Only Zoom
 
@@ -44,6 +44,7 @@ Plays the busy bars of a tab at one speed and the rest at another, e.g. 50% for 
 - While the song plays, it follows Songsterr's playback cursor and switches just before a busy stretch starts, and back again after it. Speeds are set with Songsterr's own Option+number shortcuts for the presets (15, 25, 50, 75, 100, 125, 150, 175%) or its speed slider for anything in between.
 - It only changes speed while playing, so you can still set the speed by hand while paused.
 - The **⏱** button (top right) turns it on (it starts off) and sets the calm speed, busy speed and threshold.
+- With original (YouTube) audio, Songsterr restarts the video (about a 3-second stop) whenever its speed goes from under 50% to 50% or more. So if one of your speeds is under 50% and the other isn't, Songsterr's speed button stays at the lower one and the script changes the video's own speed for the faster bars instead. Playback doesn't stop, and the cursor stays in sync.
 - Works with original and synth audio. Assumes the tab is played straight through (no repeat signs).
 
 ## Install
@@ -59,6 +60,6 @@ Scripts installed this way update automatically when a new version is pushed her
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.0`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.1`.
 
 Both scripts depend on details of Songsterr's page that can change with Songsterr updates.

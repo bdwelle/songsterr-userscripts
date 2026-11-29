@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Songsterr Adaptive Speed
 // @namespace    bowen.songsterr.adaptivespeed
-// @version      1.0
+// @version      1.1
 // @description  Plays the busy bars of a Songsterr tab at one speed and the rest at another (e.g. 50% for busy bars, 75% elsewhere), switching automatically as the song plays.
 // @match        https://www.songsterr.com/*
 // @homepageURL  https://github.com/bdwelle/songsterr-userscripts
@@ -25,6 +25,11 @@
  *  - Speeds are set the way you would: with Songsterr's Option+number
  *    shortcuts for the presets (15, 25, 50, 75, 100, 125, 150, 175%), or its
  *    speed slider for anything in between.
+ *  - With original (YouTube) audio, Songsterr restarts the video (a ~3 s
+ *    stop) whenever its speed goes from below 50% to 50% or above. So when
+ *    one of your speeds is under 50% and the other isn't, Songsterr's speed
+ *    stays at the lower one and the video's own speed is switched for the
+ *    faster bars; the cursor follows the video, so it stays in sync.
  *  - It only changes speed while the song is playing, so you can still set
  *    the speed by hand while paused. Turn it on and set it up with the ⏱
  *    button (top right).
@@ -204,11 +209,44 @@
     }
   }
 
+  // ---- Original (YouTube) audio: setting the video's own speed ---------------------------
+  // Songsterr rebuilds the YouTube player whenever its speed goes from under 50% to 50%+,
+  // which stops playback for ~3 s. Changing the video's rate directly doesn't.
+  let ytRate = null, ytOverride = false, ytLastSend = 0;
+  window.addEventListener('message', (e) => {
+    if (!/youtube/.test(e.origin || '')) return;
+    try {
+      const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      if (d && d.info && typeof d.info.playbackRate === 'number') ytRate = d.info.playbackRate;
+    } catch (_) {}
+  });
+  const ytFrame = () => [...document.querySelectorAll('iframe')].find((f) => /youtube/.test(f.src || ''));
+  function originalAudio() {
+    // The source button offers to switch to the synth ("Songsterr Engine") while original audio plays.
+    const lbl = document.getElementById('control-source')?.getAttribute('aria-label') || '';
+    return /Songsterr Engine/i.test(lbl) && !!ytFrame();
+  }
+  const ytStep = (pct) => Math.floor(pct / 5 + 1e-6) * 0.05;   // YouTube speeds go in 0.05 steps
+  function setVideoRate(pct) {
+    const f = ytFrame();
+    if (!f || !f.contentWindow) return;
+    f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [ytStep(pct)], id: 1, channel: 'widget' }), '*');
+    ytLastSend = performance.now();
+  }
+  // True when the calm and busy speeds sit on both sides of 50% with original audio.
+  const straddles = () => originalAudio() && Math.min(calmSpeed, busySpeed) < 50 && Math.max(calmSpeed, busySpeed) >= 50;
+  function endOverride() {
+    if (!ytOverride) return;
+    ytOverride = false;
+    const cur = currentSpeed();
+    if (cur != null && ytFrame()) setVideoRate(cur);   // hand the video back to Songsterr's speed
+  }
+
   // ---- Playback control loop --------------------------------------------------------
   const LOOKAHEAD = 0.9;   // switch when this far through the bar before a change
   let lastCursor = null, lastMove = 0;
   function control() {
-    if (!enabled || !tab.tracks) return;
+    if (!enabled || !tab.tracks) { endOverride(); return; }
     const p = buildPlan();
     if (!p.counts.length) return;
     const c = cursorPosition();
@@ -222,6 +260,15 @@
     const target = c.frac >= LOOKAHEAD ? c.bar + 1 : c.bar;
     const want = p.busy[target] ? busySpeed : calmSpeed;
     const cur = currentSpeed();
+    if (straddles()) {
+      // Keep Songsterr at the lower speed (going down across 50% is smooth) and set the video's rate.
+      const low = Math.min(calmSpeed, busySpeed);
+      if (cur != null && Math.abs(cur - low) >= 1) { setSpeed(low); return; }
+      ytOverride = true;
+      if ((ytRate == null || Math.abs(ytRate - ytStep(want)) > 0.01) && now - ytLastSend > 300) setVideoRate(want);
+      return;
+    }
+    endOverride();
     if (cur != null && Math.abs(cur - want) >= 1) setSpeed(want);
   }
 
@@ -338,6 +385,7 @@
     if (p && p.counts.length) {
       const nBusy = p.busy.filter(Boolean).length, nBars = p.counts.length - 1;
       msg = `${nBusy} of ${nBars} bars are busy (marked orange). Speed only changes while playing.`;
+      if (enabled && straddles()) msg += ` With the original audio, Songsterr's speed button stays at ${Math.min(calmSpeed, busySpeed)}% and the video's own speed is switched instead (avoids Songsterr's restart when going above 50%).`;
     }
     if (info.textContent !== msg) info.textContent = msg;
   }
