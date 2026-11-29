@@ -1,11 +1,12 @@
 # Songsterr userscripts
 
-Two independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [Songsterr](https://www.songsterr.com). Install either or both; they work together.
+Independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [Songsterr](https://www.songsterr.com). Install any of them; they work together.
 
 | Script | Version | What it does |
 |---|---|---|
 | [`songsterr-tab-zoom.user.js`](songsterr-tab-zoom.user.js) | 4.0 | Zoom the tab, not the player |
 | [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.7 | Karaoke-style synced lyrics |
+| [`songsterr-adaptive-speed.user.js`](songsterr-adaptive-speed.user.js) | 1.0 | Slower speed for busy bars |
 
 ## Songsterr Tab-Only Zoom
 
@@ -34,18 +35,30 @@ Fetches timestamped lyrics from [LRCLIB](https://lrclib.net) and shows the previ
 - The ♪ menu or **Alt/Option+K** switches this on or off (on a tab with no vocal track, it switches the line-by-line mode).
 - Assumes the tab is played straight through (no repeat signs).
 
+## Songsterr Adaptive Speed
+
+Plays the busy bars of a tab at one speed and the rest at another, e.g. 50% for the busy stretches and 75% elsewhere, switching automatically as the song plays.
+
+- Counts the notes in each bar of the part you're viewing. Bars with at least N notes are "busy"; N is picked per song (about 1.5× the typical bar) and you can change it. Busy bars get a thin orange mark above them.
+- By default only busy stretches of two or more bars switch speed; a lone busy bar (a fill) stays at the calm speed. You can include single busy bars too.
+- While the song plays, it follows Songsterr's playback cursor and switches just before a busy stretch starts, and back again after it. Speeds are set with Songsterr's own Option+number shortcuts for the presets (15, 25, 50, 75, 100, 125, 150, 175%) or its speed slider for anything in between.
+- It only changes speed while playing, so you can still set the speed by hand while paused.
+- The **⏱** button (top right) turns it on (it starts off) and sets the calm speed, busy speed and threshold.
+- Works with original and synth audio. Assumes the tab is played straight through (no repeat signs).
+
 ## Install
 
 1. Install the Tampermonkey extension. In Chrome, open `chrome://extensions`, click **Details** on Tampermonkey and turn on **Allow User Scripts**.
 2. Click an install link; Tampermonkey opens an install page:
    - [Install Songsterr Tab-Only Zoom](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-tab-zoom.user.js)
    - [Install Songsterr Karaoke Lyrics](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-karaoke-lyrics.user.js)
+   - [Install Songsterr Adaptive Speed](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-adaptive-speed.user.js)
 3. Reload Songsterr.
 
 Scripts installed this way update automatically when a new version is pushed here. If you pasted a script in by hand, reinstall it from the link to get updates.
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.0`.
 
 Both scripts depend on details of Songsterr's page that can change with Songsterr updates.
