@@ -7,6 +7,7 @@ Independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [Songs
 | [`songsterr-tab-zoom.user.js`](songsterr-tab-zoom.user.js) | 4.0 | Zoom the tab, not the player |
 | [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.7 | Karaoke-style synced lyrics |
 | [`songsterr-adaptive-speed.user.js`](songsterr-adaptive-speed.user.js) | 1.1 | Slower speed for busy bars |
+| [`songsterr-compact-player.user.js`](songsterr-compact-player.user.js) | 1.0 | Smaller or hidden video in the player |
 
 ## Songsterr Tab-Only Zoom
 
@@ -47,6 +48,15 @@ Plays the busy bars of a tab at one speed and the rest at another, e.g. 50% for 
 - With original (YouTube) audio, Songsterr restarts the video (about a 3-second stop) whenever its speed goes from under 50% to 50% or more. So if one of your speeds is under 50% and the other isn't, Songsterr's speed button stays at the lower one and the script changes the video's own speed for the faster bars instead. Playback doesn't stop, and the cursor stays in sync.
 - Works with original and synth audio. Assumes the tab is played straight through (no repeat signs).
 
+## Songsterr Compact Player
+
+Shrinks or hides the YouTube video in the control panel so the panel takes less room and more of the tab shows.
+
+- Adds a button to the row above the video (next to 📎 and ⚑). Each click moves to the next size: **normal → small → hidden**.
+- **Small** puts a thumbnail of the video beside that row, which makes the panel about 45% shorter. **Hidden** removes the video but the audio keeps playing; the panel is about 55% shorter.
+- It starts on small and remembers your choice.
+- It only changes the panel's contents, so it works alongside Tab Zoom, which scales the panel as a whole.
+
 ## Install
 
 1. Install the Tampermonkey extension. In Chrome, open `chrome://extensions`, click **Details** on Tampermonkey and turn on **Allow User Scripts**.
@@ -54,12 +64,13 @@ Plays the busy bars of a tab at one speed and the rest at another, e.g. 50% for 
    - [Install Songsterr Tab-Only Zoom](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-tab-zoom.user.js)
    - [Install Songsterr Karaoke Lyrics](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-karaoke-lyrics.user.js)
    - [Install Songsterr Adaptive Speed](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-adaptive-speed.user.js)
+   - [Install Songsterr Compact Player](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-compact-player.user.js)
 3. Reload Songsterr.
 
 Scripts installed this way update automatically when a new version is pushed here. If you pasted a script in by hand, reinstall it from the link to get updates.
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.1`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.1`, `compact-player-v1.0`.
 
-Both scripts depend on details of Songsterr's page that can change with Songsterr updates.
+All of these scripts depend on details of Songsterr's page that can change with Songsterr updates.
