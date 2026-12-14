@@ -8,6 +8,7 @@ Independent [Tampermonkey](https://www.tampermonkey.net/) userscripts for [Songs
 | [`songsterr-karaoke-lyrics.user.js`](songsterr-karaoke-lyrics.user.js) | 1.7 | Karaoke-style synced lyrics |
 | [`songsterr-adaptive-speed.user.js`](songsterr-adaptive-speed.user.js) | 1.1 | Slower speed for busy bars |
 | [`songsterr-compact-player.user.js`](songsterr-compact-player.user.js) | 1.0 | Smaller or hidden video in the player |
+| [`songsterr-simplify.user.js`](songsterr-simplify.user.js) | 1.0 | Simplified version of the tab |
 
 ## Songsterr Tab-Only Zoom
 
@@ -57,6 +58,23 @@ Shrinks or hides the YouTube video in the control panel so the panel takes less 
 - It starts on small and remembers your choice.
 - It only changes the panel's contents, so it works alongside Tab Zoom, which scales the panel as a whole.
 
+## Songsterr Simplified Tab
+
+Shows a simplified version of the tab, and the synth plays it too. The **½** button (top right) sets the level for each song:
+
+| Level | What changes |
+|---|---|
+| Original tab | Nothing (default) |
+| No ghost notes | Dead notes (x) and grace notes become rests; slides and hammer-ons become plain plucked notes |
+| No 16th runs | Also drops a note between 8th notes when another note is less than an 8th away (a fast run); a lone syncopated 16th stays |
+| 8th notes | Also drops every note between 8th notes |
+| Quarter notes | Only notes on the beat |
+
+- Notes are only removed, never moved, so what's left still lines up with the original recording. A kept note is drawn longer when the notes after it were dropped, and the gaps get tidy rests.
+- A green banner at the top says when you're looking at a simplified tab. Changing the level reloads the page.
+- Vocal and drum tracks are left alone. Bars with triplets or other tuplets only get the "No ghost notes" clean-up.
+- It works by rewriting the tab data as Songsterr downloads it. Adaptive Speed reads the same data, so it counts the simplified notes when deciding which bars are busy.
+
 ## Install
 
 1. Install the Tampermonkey extension. In Chrome, open `chrome://extensions`, click **Details** on Tampermonkey and turn on **Allow User Scripts**.
@@ -65,12 +83,13 @@ Shrinks or hides the YouTube video in the control panel so the panel takes less 
    - [Install Songsterr Karaoke Lyrics](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-karaoke-lyrics.user.js)
    - [Install Songsterr Adaptive Speed](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-adaptive-speed.user.js)
    - [Install Songsterr Compact Player](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-compact-player.user.js)
+   - [Install Songsterr Simplified Tab](https://raw.githubusercontent.com/bdwelle/songsterr-userscripts/main/songsterr-simplify.user.js)
 3. Reload Songsterr.
 
 Scripts installed this way update automatically when a new version is pushed here. If you pasted a script in by hand, reinstall it from the link to get updates.
 
 ## Versions
 
-Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.1`, `compact-player-v1.0`.
+Each script is versioned separately; tags follow `<script>-v<version>`, e.g. `tab-zoom-v4.0`, `karaoke-lyrics-v1.7`, `adaptive-speed-v1.1`, `compact-player-v1.0`, `simplify-v1.0`.
 
 All of these scripts depend on details of Songsterr's page that can change with Songsterr updates.
